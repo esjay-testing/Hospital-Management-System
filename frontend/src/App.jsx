@@ -27,6 +27,7 @@ import AdminOverview from "./pages/admin/AdminOverview";
 import UserManagement from "./pages/admin/UserManagement";
 import SchedulingResources from "./pages/admin/SchedulingResources";
 import BillingClaims from "./pages/admin/BillingClaims";
+import Departments from "./pages/admin/Departments";
 
 // Protected Route Component
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
@@ -165,9 +166,18 @@ const AppRoutes = () => {
           path="admin/billing"
           element={
             <ProtectedRoute allowedRoles={["staff"]}>
-              <BillingClaims />
+            <BillingClaims />
             </ProtectedRoute>
           }
+        />
+
+        <Route 
+          path="admin/departments" 
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+            <Departments />
+            </ProtectedRoute>
+          } 
         />
 
         {/* Doctor Management */}

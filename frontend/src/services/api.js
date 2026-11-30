@@ -172,4 +172,14 @@ export const dashboardAPI = {
   getAdminSummary: (params) => api.get('/dashboard/admin-summary', { params }),
 }
 
+export const catalogAPI = {
+  get: () => api.get('/catalog'),
+  createDepartment: (data) => api.post('/catalog/departments', data),
+  setDepartmentStatus: (id, status) => api.put(`/catalog/departments/${id}/status`, { status }),
+  addSpecialization: (id, data) => api.post(`/catalog/departments/${id}/specializations`, data),
+  setSpecializationStatus: (id, specId, status) =>
+    api.put(`/catalog/departments/${id}/specializations/${specId}/status`, { status }),
+  importDefaults: (data) => api.post('/catalog/import', data),
+}
+
 export default api

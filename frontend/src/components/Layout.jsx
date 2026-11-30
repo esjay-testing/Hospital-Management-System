@@ -256,6 +256,7 @@ const Layout = () => {
     { name: 'Dashboard', href: '/dashboard', icon: Home, roles: ['admin', 'staff', 'doctor', 'patient'] },
     { name: 'Operations', href: '/admin/overview', icon: ClipboardList, roles: ['staff'] },
     { name: 'Users', href: '/admin/users', icon: Users, roles: ['admin'] },
+    { name: 'Departments', href: '/admin/departments', icon: ClipboardList, roles: ['admin'] },
     { name: 'Scheduling', href: '/admin/scheduling', icon: Calendar, roles: ['staff'] },
     { name: 'Billing', href: '/admin/billing', icon: CreditCard, roles: ['staff'] },
     { name: 'Patients', href: '/patients', icon: Users, roles: ['staff'] },

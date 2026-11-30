@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import toast from 'react-hot-toast'
 import { Search, Plus, X, ChevronDown } from 'lucide-react'
-import { usersAPI } from '../../services/api'
-import { DEPARTMENT_SPECIALIZATIONS, DEPARTMENTS, DESKS, SHIFTS } from '../../data/departments'
+import { usersAPI, catalogAPI } from '../../services/api'
+import { DEPARTMENT_SPECIALIZATIONS, DESKS, SHIFTS } from '../../data/departments'
 
 // ---------- constants and helpers ----------
 const TABS = [
@@ -203,7 +203,7 @@ const emptyForm = () => ({
   department: '', deskNumber: '', shift: 'Morning',
 })
 
-const AddUserModal = ({ role, onClose, onCreated }) => {
+const AddUserModal = ({ role, catalog, onClose, onCreated }) => {
   const [form, setForm] = useState(emptyForm())
   const [error, setError] = useState('')
   const tab = TABS.find((t) => t.key === role)
@@ -211,13 +211,13 @@ const AddUserModal = ({ role, onClose, onCreated }) => {
 
   // Specializations on offer depend on the departments chosen.
   const specOptions = useMemo(
-    () => unique(form.departments.flatMap((d) => DEPARTMENT_SPECIALIZATIONS[d] || [])).sort(),
-    [form.departments]
+    () => unique(form.departments.flatMap((d) => catalog[d] || [])).sort(),
+    [form.departments, catalog]
   )
 
   const setDepartments = (next) =>
     setForm((f) => {
-      const allowed = unique(next.flatMap((d) => DEPARTMENT_SPECIALIZATIONS[d] || []))
+      const allowed = unique(next.flatMap((d) => catalog[d] || []))
       return { ...f, departments: next, specializations: f.specializations.filter((s) => allowed.includes(s)) }
     })
 
@@ -302,7 +302,7 @@ const AddUserModal = ({ role, onClose, onCreated }) => {
           <>
             <MultiSelectPills
               label="Departments"
-              options={DEPARTMENTS}
+              options={Object.keys(catalog).sort()}
               selected={form.departments}
               onChange={setDepartments}
               placeholder="Choose one or more departments"
@@ -329,7 +329,7 @@ const AddUserModal = ({ role, onClose, onCreated }) => {
             <Field label="Department">
               <select required className={inputCls} value={form.department} onChange={set('department')}>
                 <option value="">Choose</option>
-                {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                {Object.keys(catalog).sort().map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
             </Field>
             <Field label="Desk">
@@ -475,6 +475,17 @@ const UserManagement = () => {
   const [confirmUser, setConfirmUser] = useState(null)
 
   const usersQ = useQuery(['users', tab], () => usersAPI.getAll(tab))
+  const catalogQ = useQuery('catalog', () => catalogAPI.get())
+
+  // Active departments and specializations from the Departments screen.
+  // The built-in list is used until some have been added there.
+  const catalog = useMemo(() => {
+    const rows = (catalogQ.data?.data?.data?.departments || []).filter((d) => !d.archived)
+    if (rows.length === 0) return DEPARTMENT_SPECIALIZATIONS
+    const map = {}
+    rows.forEach((d) => { map[d.name] = d.specializations.filter((s) => !s.archived).map((s) => s.name) })
+    return map
+  }, [catalogQ.data])
   const users = usersQ.data?.data?.data?.users || []
   const setFilter = (field) => (e) => setFilters((f) => ({ ...f, [field]: e.target.value }))
 
@@ -511,16 +522,16 @@ const UserManagement = () => {
 
   // choices for the filters
   const departmentChoices = useMemo(
-    () => unique([...DEPARTMENTS, ...users.flatMap((u) => (u.role === 'doctor' ? docDepartments(u) : [u.department]))]).sort(),
-    [users]
+    () => unique([...Object.keys(catalog), ...users.flatMap((u) => (u.role === 'doctor' ? docDepartments(u) : [u.department]))]).sort(),
+    [users, catalog]
   )
   const specializationChoices = useMemo(() => {
-    if (filters.department && DEPARTMENT_SPECIALIZATIONS[filters.department]) {
+    if (filters.department && catalog[filters.department]) {
       const inDept = users.filter((u) => docDepartments(u).includes(filters.department)).flatMap(docSpecs)
-      return unique([...DEPARTMENT_SPECIALIZATIONS[filters.department], ...inDept]).sort()
+      return unique([...catalog[filters.department], ...inDept]).sort()
     }
     return unique(users.flatMap(docSpecs)).sort()
-  }, [users, filters.department])
+  }, [users, filters.department, catalog])
   const deskChoices = useMemo(() => unique([...DESKS, ...users.map((u) => u.deskNumber)]).sort(), [users])
 
   const filtered = useMemo(() => {
@@ -714,7 +725,7 @@ const UserManagement = () => {
         )}
       </section>
 
-      {showAdd && <AddUserModal role={tab} onClose={() => setShowAdd(false)} onCreated={refreshUsers} />}
+      {showAdd && <AddUserModal role={tab} catalog={catalog} onClose={() => setShowAdd(false)} onCreated={refreshUsers} />}
       {details && <DetailsModal user={details} onClose={() => setDetails(null)} />}
       {confirmUser && (
         <ConfirmDialog

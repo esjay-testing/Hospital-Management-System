@@ -76,6 +76,7 @@ app.use('/api/users', require('./routes/users'));
 app.use('/api/scheduling', require('./routes/scheduling'));
 app.use('/api/billing', require('./routes/billing'));
 app.use('/api/dashboard', require('./routes/dashboard'));
+app.use('/api/catalog', require('./routes/catalog'));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
