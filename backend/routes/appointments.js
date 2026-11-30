@@ -85,7 +85,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
 // Create new appointment
 router.post('/', authenticateToken, async (req, res) => {
   try {
-    const { doctorId, appointmentDate, startTime, endTime, appointmentType, reason, symptoms } = req.body;
+    const { doctorId, appointmentDate, startTime, endTime, appointmentType, reason, symptoms, department } = req.body;
 
     // Validate required fields
     if (!doctorId || !appointmentDate || !startTime || !endTime || !appointmentType || !reason) {
@@ -128,7 +128,8 @@ router.post('/', authenticateToken, async (req, res) => {
       patientEmail: req.user.email,
       doctorName: doctor.getFullName(),
       doctorSpecialization: doctor.specialization,
-      consultationFee: doctor.consultationFee
+      consultationFee: doctor.consultationFee,
+      department: department || doctor.department || 'General'
     });
 
     await appointment.save();
@@ -176,7 +177,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
     }
 
     // Update allowed fields
-    const allowedFields = ['appointmentDate', 'startTime', 'endTime', 'reason', 'symptoms', 'notes', 'status'];
+    const allowedFields = ['appointmentDate', 'startTime', 'endTime', 'reason', 'symptoms', 'notes', 'status', 'department', 'cancellationReason'];
     allowedFields.forEach(field => {
       if (req.body[field] !== undefined) {
         appointment[field] = req.body[field];
@@ -208,7 +209,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
 router.put('/:id/cancel', authenticateToken, async (req, res) => {
   try {
     const appointment = await Appointment.findById(req.params.id);
-    
+
     if (!appointment) {
       return res.status(404).json({
         success: false,
@@ -216,10 +217,11 @@ router.put('/:id/cancel', authenticateToken, async (req, res) => {
       });
     }
 
-    // Check permissions
-    const canCancel = req.user.role === 'admin' || 
+    // Check permissions - doctors can also cancel their appointments
+    const canCancel = req.user.role === 'admin' ||
                      req.user.role === 'staff' ||
-                     appointment.patientId.toString() === req.user._id.toString();
+                     appointment.patientId.toString() === req.user._id.toString() ||
+                     appointment.doctorId.toString() === req.user._id.toString();
 
     if (!canCancel) {
       return res.status(403).json({
@@ -228,7 +230,8 @@ router.put('/:id/cancel', authenticateToken, async (req, res) => {
       });
     }
 
-    appointment.cancel();
+    appointment.status = 'cancelled';
+    appointment.cancellationReason = req.body.reason || '';
     await appointment.save();
 
     res.json({

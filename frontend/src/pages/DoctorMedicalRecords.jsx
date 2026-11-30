@@ -14,7 +14,6 @@ import {
   X,
   Save,
   Eye,
-  CheckCircle,
   Filter,
   Download,
   MoreVertical,
@@ -30,6 +29,15 @@ import {
   Share2,
   Edit,
   Trash2,
+  MapPin,
+  UserCheck,
+  Users,
+  ChevronRight,
+  MessageSquare,
+  FolderOpen,
+  RotateCcw,
+  History,
+  LayoutList
 } from "lucide-react";
 import { medicalRecordsAPI, appointmentsAPI } from "../services/api";
 import LoadingSpinner from "../components/LoadingSpinner";
@@ -40,11 +48,13 @@ const DoctorMedicalRecords = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [activeRecord, setActiveRecord] = useState(null);
+  const [showMoreOptions, setShowMoreOptions] = useState(null);
+  const [showStatsModal, setShowStatsModal] = useState(false);
   const [formData, setFormData] = useState({
     patientId: "",
     appointmentId: "",
@@ -69,7 +79,25 @@ const DoctorMedicalRecords = () => {
     duration: "",
     instructions: "",
   });
-  const [showMoreOptions, setShowMoreOptions] = useState(null);
+
+  // Frequency, dosage, duration options
+  const frequencyOptions = [
+    'Once daily', 'Twice daily', 'Three times daily', 'Four times daily',
+    'Every 6 hours', 'Every 8 hours', 'Every 12 hours', 'As needed',
+    'Weekly', 'Monthly', 'Before meals', 'After meals', 'At bedtime'
+  ];
+  const dosageOptions = [
+    '5mg', '10mg', '25mg', '50mg', '100mg', '200mg', '250mg', '500mg', '1g',
+    '2.5ml', '5ml', '10ml', '15ml', '20ml',
+    '1 tablet', '2 tablets', '1 capsule', '2 capsules',
+    '1 drop', '2 drops', '1 puff', '2 puffs',
+    '1 patch', '1 sachet', '1 vial'
+  ];
+  const durationOptions = [
+    '1 day', '3 days', '5 days', '7 days', '10 days', '14 days', '21 days',
+    '1 month', '2 months', '3 months', '6 months', '1 year',
+    'Until finished', 'As directed'
+  ];
 
   // Fetch medical records
   const {
@@ -78,7 +106,7 @@ const DoctorMedicalRecords = () => {
     error,
   } = useQuery("doctor-medical-records", () => medicalRecordsAPI.getAll());
 
-  // Fetch completed appointments
+  // Fetch completed appointments for patient selection
   const { data: appointmentsData } = useQuery(
     "completed-appointments",
     () => appointmentsAPI.getAll(),
@@ -101,7 +129,6 @@ const DoctorMedicalRecords = () => {
         appointmentId: location.state.appointmentId,
         patientId: location.state.patientId,
       }));
-      // Clear the state after using it
       window.history.replaceState({}, document.title);
     }
   }, [location.state]);
@@ -129,20 +156,54 @@ const DoctorMedicalRecords = () => {
     medicalRecordsData?.data?.medicalRecords ||
     [];
 
-  const filteredRecords = medicalRecords.filter((record) => {
-    const matchesSearch =
-      record.patientId?.firstName
-        ?.toLowerCase()
-        .includes(searchTerm.toLowerCase()) ||
-      record.patientId?.lastName
-        ?.toLowerCase()
-        .includes(searchTerm.toLowerCase()) ||
-      record.diagnosis?.mainProblem
-        ?.toLowerCase()
-        .includes(searchTerm.toLowerCase());
-    const matchesType = !typeFilter || record.recordType === typeFilter;
-    const matchesStatus = !statusFilter || record.status === statusFilter;
-    return matchesSearch && matchesType && matchesStatus;
+  // Group records by patient
+  const patientRecords = {};
+  medicalRecords.forEach(record => {
+    const patientId = record.patientId?._id || record.patientId;
+    const patientName = record.patientId?.firstName && record.patientId?.lastName
+      ? `${record.patientId.firstName} ${record.patientId.lastName}`
+      : 'Unknown Patient';
+
+    if (!patientRecords[patientId]) {
+      patientRecords[patientId] = {
+        patientId,
+        patientName,
+        records: []
+      };
+    }
+    patientRecords[patientId].records.push(record);
+  });
+
+  const patients = Object.values(patientRecords);
+
+  // Filter patients based on search and filters
+  const filteredPatients = patients.filter(patient => {
+    const matchesSearch = patient.patientName?.toLowerCase().includes(searchTerm.toLowerCase());
+
+    const matchesType = typeFilter === "all" ||
+      patient.records.some(r => r.recordType === typeFilter);
+
+    const matchesDate = !dateFilter ||
+      patient.records.some(r => r.createdAt?.split('T')[0] === dateFilter);
+
+    return matchesSearch && matchesType && matchesDate;
+  });
+
+  // Statistics for modal
+  const stats = {
+    byType: {},
+    byDate: {},
+    byDepartment: {}
+  };
+
+  medicalRecords.forEach(record => {
+    const type = record.recordType || 'consultation';
+    const date = record.createdAt?.split('T')[0] || 'Unknown';
+    const dept = record.department || 'General';
+
+    stats.byType[type] = (stats.byType[type] || 0) + 1;
+    stats.byDate[date] = (stats.byDate[date] || 0) + 1;
+    stats.byDepartment[dept] = (stats.byDepartment[dept] || 0) + 1;
   });
 
   const resetForm = () => {
@@ -261,14 +322,37 @@ const DoctorMedicalRecords = () => {
     });
   };
 
+  const formatDateTime = (dateString) => {
+    if (!dateString) return "N/A";
+    return new Date(dateString).toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
   const getRecordTypeColor = (type) => {
     const colors = {
       consultation: "blue",
       diagnosis: "orange",
       treatment: "green",
       follow_up: "purple",
+      medicine: "pink",
     };
     return colors[type] || "gray";
+  };
+
+  const getRecordTypeIcon = (type) => {
+    const icons = {
+      consultation: Stethoscope,
+      diagnosis: FileText,
+      treatment: Pill,
+      follow_up: Calendar,
+      medicine: Activity,
+    };
+    return icons[type] || FileText;
   };
 
   const getStatusColor = (status) => {
@@ -277,24 +361,25 @@ const DoctorMedicalRecords = () => {
       completed: "blue",
       pending: "orange",
       cancelled: "red",
+      draft: "gray",
     };
     return colors[status] || "gray";
   };
 
   const handleDownloadRecord = (record) => {
-    // Simulate download functionality
     toast.success(
       `Downloading record for ${record.patientId?.firstName} ${record.patientId?.lastName}`
     );
-    // In a real app, you would generate and download a PDF here
   };
 
   const handlePrintRecord = (record) => {
-    // Simulate print functionality
     toast.success(
       `Printing record for ${record.patientId?.firstName} ${record.patientId?.lastName}`
     );
-    // In a real app, you would open print dialog
+  };
+
+  const handleShowStats = () => {
+    setShowStatsModal(true);
   };
 
   if (isLoading) return <LoadingSpinner />;
@@ -331,18 +416,25 @@ const DoctorMedicalRecords = () => {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-center space-x-4 mb-4 lg:mb-0">
               <div className="h-14 w-14 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
-                <FileText className="h-7 w-7 text-white" />
+                <FolderOpen className="h-7 w-7 text-white" />
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-gray-900 bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
                   Medical Records
                 </h1>
                 <p className="text-gray-600 mt-1">
-                  Create and manage patient medical records
+                  View and manage patient medical histories
                 </p>
               </div>
             </div>
             <div className="flex items-center space-x-3">
+              <button
+                onClick={handleShowStats}
+                className="inline-flex items-center px-4 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-sm font-medium hover:from-purple-700 hover:to-indigo-700 transition-all duration-200 shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
+              >
+                <Activity className="h-4 w-4 mr-2" />
+                Record Stats
+              </button>
               <button
                 onClick={() => setShowFilters(!showFilters)}
                 className={`btn flex items-center space-x-2 transition-all duration-200 ${
@@ -377,7 +469,7 @@ const DoctorMedicalRecords = () => {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
                 <input
                   type="text"
-                  placeholder="Search by patient name, diagnosis, or notes..."
+                  placeholder="Search by patient name..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="form-input pl-12 pr-4 py-3 rounded-xl border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200"
@@ -386,7 +478,7 @@ const DoctorMedicalRecords = () => {
             </div>
 
             {showFilters && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-100">
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-2">
                     Record Type
@@ -396,379 +488,433 @@ const DoctorMedicalRecords = () => {
                     onChange={(e) => setTypeFilter(e.target.value)}
                     className="form-select rounded-xl w-full border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                   >
-                    <option value="">All Types</option>
+                    <option value="all">All Types</option>
                     <option value="consultation">Consultation</option>
                     <option value="diagnosis">Diagnosis</option>
                     <option value="treatment">Treatment</option>
                     <option value="follow_up">Follow-up</option>
+                    <option value="medicine">Medicine</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Status
+                    Date
                   </label>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="form-select rounded-xl w-full border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
-                  >
-                    <option value="">All Status</option>
-                    <option value="active">Active</option>
-                    <option value="completed">Completed</option>
-                    <option value="pending">Pending</option>
-                  </select>
+                  <input
+                    type="date"
+                    value={dateFilter}
+                    onChange={(e) => setDateFilter(e.target.value)}
+                    className="form-input rounded-xl w-full border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                  />
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Stats Overview */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          <div className="bg-white rounded-2xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow duration-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">
-                  Total Records
-                </p>
-                <p className="text-3xl font-bold text-gray-900">
-                  {medicalRecords.length}
-                </p>
-              </div>
-              <div className="h-12 w-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-lg">
-                <FileText className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow duration-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">
-                  Consultations
-                </p>
-                <p className="text-3xl font-bold text-gray-900">
-                  {
-                    medicalRecords.filter(
-                      (r) => r.recordType === "consultation"
-                    ).length
-                  }
-                </p>
-              </div>
-              <div className="h-12 w-12 bg-gradient-to-br from-green-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg">
-                <Stethoscope className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow duration-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">This Month</p>
-                <p className="text-3xl font-bold text-gray-900">
-                  {
-                    medicalRecords.filter((r) => {
-                      const recordDate = new Date(r.createdAt);
-                      const now = new Date();
-                      return (
-                        recordDate.getMonth() === now.getMonth() &&
-                        recordDate.getFullYear() === now.getFullYear()
-                      );
-                    }).length
-                  }
-                </p>
-              </div>
-              <div className="h-12 w-12 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
-                <Calendar className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm p-6 border border-gray-200 hover:shadow-md transition-shadow duration-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-gray-600">Completed</p>
-                <p className="text-3xl font-bold text-gray-900">
-                  {
-                    medicalRecords.filter((r) => r.status === "completed")
-                      .length
-                  }
-                </p>
-              </div>
-              <div className="h-12 w-12 bg-gradient-to-br from-green-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg">
-                <CheckCircle className="h-6 w-6 text-white" />
-              </div>
-            </div>
+        {/* Stats Overview - Appointment Types */}
+        <div className="bg-white rounded-2xl shadow-sm p-6 border border-gray-200">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+            <Activity className="h-5 w-5 mr-2 text-purple-600" />
+            Records by Type
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            {[
+              { type: 'consultation', label: 'Consultations', icon: Stethoscope, color: 'blue' },
+              { type: 'diagnosis', label: 'Diagnoses', icon: FileText, color: 'orange' },
+              { type: 'treatment', label: 'Treatments', icon: Pill, color: 'green' },
+              { type: 'follow_up', label: 'Follow-ups', icon: Calendar, color: 'purple' },
+              { type: 'medicine', label: 'Medicine', icon: Activity, color: 'pink' },
+            ].map(stat => {
+              const count = stats.byType[stat.type] || 0;
+              return (
+                <div key={stat.type} className={`bg-${stat.color}-50 rounded-xl p-4 border border-${stat.color}-100 text-center`}>
+                  <div className={`bg-${stat.color}-100 w-12 h-12 rounded-lg flex items-center justify-center mx-auto mb-2`}>
+                    <stat.icon className={`h-6 w-6 text-${stat.color}-600`} />
+                  </div>
+                  <p className="text-sm font-medium text-gray-600">{stat.label}</p>
+                  <p className={`text-2xl font-bold text-${stat.color}-600`}>{count}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Records List */}
+        {/* Patients List */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-gray-200">
           <div className="px-6 py-5 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-gray-50 to-blue-50">
-            <h2 className="text-xl font-bold text-gray-900">Patient Records</h2>
+            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+              <Users className="h-5 w-5 text-blue-600" />
+              Patients
+            </h2>
             <span className="text-sm font-medium text-gray-700 bg-white px-3 py-1.5 rounded-full border border-gray-300 shadow-sm">
-              {filteredRecords.length} records found
+              {filteredPatients.length} patients found
             </span>
           </div>
 
-          {filteredRecords.length > 0 ? (
+          {filteredPatients.length > 0 ? (
             <div className="divide-y divide-gray-200">
-              {filteredRecords.map((record) => (
-                <div
-                  key={record._id}
-                  className="p-6 hover:bg-blue-50/30 transition-all duration-200 group"
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start space-x-4 flex-1">
-                      <div
-                        className={`h-16 w-16 rounded-2xl bg-gradient-to-br from-${getRecordTypeColor(
-                          record.recordType
-                        )}-500 to-${getRecordTypeColor(
-                          record.recordType
-                        )}-600 flex items-center justify-center shadow-lg`}
-                      >
-                        <FileText className="h-7 w-7 text-white" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center space-x-3 mb-3">
-                          <h3 className="text-xl font-bold text-gray-900 truncate">
-                            {record.patientId?.firstName}{" "}
-                            {record.patientId?.lastName}
-                          </h3>
-                          <div className="flex items-center space-x-2">
-                            <span
-                              className={`inline-flex items-center px-3 py-1.5 rounded-full text-sm font-semibold bg-${getRecordTypeColor(
-                                record.recordType
-                              )}-100 text-${getRecordTypeColor(
-                                record.recordType
-                              )}-800 border border-${getRecordTypeColor(
-                                record.recordType
-                              )}-200 capitalize`}
-                            >
-                              {record.recordType?.replace("_", " ")}
-                            </span>
-                            {record.status && (
-                              <span
-                                className={`inline-flex items-center px-3 py-1.5 rounded-full text-sm font-semibold bg-${getStatusColor(
-                                  record.status
-                                )}-100 text-${getStatusColor(
-                                  record.status
-                                )}-800 border border-${getStatusColor(
-                                  record.status
-                                )}-200 capitalize`}
-                              >
-                                {record.status}
-                              </span>
+              {filteredPatients.map((patient) => {
+                const latestRecord = patient.records[0];
+                const recordCount = patient.records.length;
+                const recordTypes = [...new Set(patient.records.map(r => r.recordType))];
+
+                return (
+                  <div
+                    key={patient.patientId}
+                    className="p-6 hover:bg-blue-50/30 transition-all duration-200 group cursor-pointer"
+                    onClick={() => setActiveRecord(
+                      activeRecord?.patientId === patient.patientId ? null : patient
+                    )}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-start space-x-4 flex-1">
+                        <div
+                          className="h-16 w-16 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg"
+                        >
+                          <User className="h-7 w-7 text-white" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center space-x-3 mb-3">
+                            <h3 className="text-xl font-bold text-gray-900 truncate">
+                              {patient.patientName}
+                            </h3>
+                            <div className="flex items-center space-x-2 flex-wrap">
+                              {recordTypes.slice(0, 3).map(type => (
+                                <span
+                                  key={type}
+                                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-${getRecordTypeColor(type)}-100 text-${getRecordTypeColor(type)}-800 border border-${getRecordTypeColor(type)}-200 capitalize`}
+                                >
+                                  {type.replace("_", " ")}
+                                </span>
+                              ))}
+                              {recordTypes.length > 3 && (
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-800 border border-gray-200">
+                                  +{recordTypes.length - 3} more
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                            <div className="flex items-center text-sm text-gray-600 bg-white px-3 py-2 rounded-lg border border-gray-200">
+                              <FileText className="h-4 w-4 mr-2 text-blue-500" />
+                              {recordCount} record{recordCount !== 1 ? 's' : ''}
+                            </div>
+                            <div className="flex items-center text-sm text-gray-600 bg-white px-3 py-2 rounded-lg border border-gray-200">
+                              <Calendar className="h-4 w-4 mr-2 text-green-500" />
+                              Latest: {formatDate(latestRecord?.createdAt)}
+                            </div>
+                            {latestRecord?.department && (
+                              <div className="flex items-center text-sm text-gray-600 bg-white px-3 py-2 rounded-lg border border-gray-200">
+                                <MapPin className="h-4 w-4 mr-2 text-purple-500" />
+                                {latestRecord.department}
+                              </div>
                             )}
                           </div>
-                        </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                          <div className="flex items-center text-sm text-gray-600 bg-white px-3 py-2 rounded-lg border border-gray-200">
-                            <Calendar className="h-4 w-4 mr-2 text-blue-500" />
-                            {formatDate(record.createdAt)}
-                          </div>
-                          {record.diagnosis?.mainProblem && (
-                            <div className="flex items-center text-sm text-gray-600 bg-white px-3 py-2 rounded-lg border border-gray-200">
-                              <Stethoscope className="h-4 w-4 mr-2 text-orange-500" />
-                              <span className="truncate">
-                                {record.diagnosis.mainProblem}
-                              </span>
-                            </div>
-                          )}
-                          {record.vitalSigns && (
-                            <div className="flex items-center space-x-4 text-sm text-gray-600 bg-white px-3 py-2 rounded-lg border border-gray-200">
-                              {record.vitalSigns.bloodPressure && (
-                                <span className="flex items-center">
-                                  <Activity className="h-4 w-4 mr-1 text-green-500" />
-                                  {record.vitalSigns.bloodPressure}
-                                </span>
-                              )}
-                              {record.vitalSigns.heartRate && (
-                                <span className="flex items-center">
-                                  <Heart className="h-4 w-4 mr-1 text-red-500" />
-                                  {record.vitalSigns.heartRate} bpm
-                                </span>
-                              )}
-                            </div>
+                          {latestRecord?.diagnosis?.mainProblem && (
+                            <p className="text-sm text-gray-600 line-clamp-2 bg-gray-50 px-3 py-2 rounded-lg border border-gray-200">
+                              {latestRecord.diagnosis.mainProblem}
+                            </p>
                           )}
                         </div>
+                      </div>
 
-                        {record.doctorNotes && (
-                          <p className="text-sm text-gray-600 line-clamp-2 bg-gray-50 px-3 py-2 rounded-lg border border-gray-200">
-                            {record.doctorNotes}
-                          </p>
-                        )}
+                      <div className="flex items-center space-x-2">
+                        <div className="relative">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowMoreOptions(
+                                showMoreOptions === patient.patientId ? null : patient.patientId
+                              )
+                            }}
+                            className="btn btn-outline btn-sm hover:bg-gray-50 hover:text-gray-600 hover:border-gray-200 transition-all duration-200"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+
+                          {showMoreOptions === patient.patientId && (
+                            <div className="absolute right-0 top-12 bg-white rounded-xl shadow-lg border border-gray-200 py-2 z-10 min-w-[180px]">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDownloadRecord(latestRecord);
+                                }}
+                                className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
+                              >
+                                <Download className="h-4 w-4" />
+                                <span>Download Latest</span>
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handlePrintRecord(latestRecord);
+                                }}
+                                className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-gray-700 hover:bg-green-50 hover:text-green-600 transition-colors duration-150"
+                              >
+                                <Printer className="h-4 w-4" />
+                                <span>Print Latest</span>
+                              </button>
+                              <div className="border-t border-gray-200 my-1"></div>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setShowCreateModal(true);
+                                  setFormData(prev => ({ ...prev, patientId: patient.patientId }));
+                                }}
+                                className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-gray-700 hover:bg-orange-50 hover:text-orange-600 transition-colors duration-150"
+                              >
+                                <Plus className="h-4 w-4" />
+                                <span>Add New Record</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <ChevronRight
+                          className={`h-5 w-5 text-gray-400 transition-transform ${
+                            activeRecord?.patientId === patient.patientId ? "rotate-90" : ""
+                          }`}
+                        />
                       </div>
                     </div>
 
-                    <div className="flex items-center space-x-2">
-                      <button
-                        onClick={() =>
-                          setActiveRecord(
-                            activeRecord?._id === record._id ? null : record
-                          )
-                        }
-                        className="btn btn-outline btn-sm hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition-all duration-200"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDownloadRecord(record)}
-                        className="btn btn-outline btn-sm hover:bg-green-50 hover:text-green-600 hover:border-green-200 transition-all duration-200"
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
-                      <div className="relative">
-                        <button
-                          onClick={() =>
-                            setShowMoreOptions(
-                              showMoreOptions === record._id ? null : record._id
-                            )
-                          }
-                          className="btn btn-outline btn-sm hover:bg-gray-50 hover:text-gray-600 hover:border-gray-200 transition-all duration-200"
-                        >
-                          <MoreVertical className="h-4 w-4" />
-                        </button>
-
-                        {showMoreOptions === record._id && (
-                          <div className="absolute right-0 top-12 bg-white rounded-xl shadow-lg border border-gray-200 py-2 z-10 min-w-[160px]">
-                            <button
-                              onClick={() => handlePrintRecord(record)}
-                              className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
-                            >
-                              <Printer className="h-4 w-4" />
-                              <span>Print</span>
-                            </button>
-                            <button className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-gray-700 hover:bg-green-50 hover:text-green-600 transition-colors duration-150">
-                              <Share2 className="h-4 w-4" />
-                              <span>Share</span>
-                            </button>
-                            <button className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-gray-700 hover:bg-orange-50 hover:text-orange-600 transition-colors duration-150">
-                              <Edit className="h-4 w-4" />
-                              <span>Edit</span>
-                            </button>
-                            <div className="border-t border-gray-200 my-1"></div>
-                            <button className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors duration-150">
-                              <Trash2 className="h-4 w-4" />
-                              <span>Delete</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Expanded View */}
-                  {activeRecord?._id === record._id && (
-                    <div className="mt-4 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                        {/* Diagnosis Details */}
-                        <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-200">
+                    {/* Expanded View - Full Medical History */}
+                    {activeRecord?.patientId === patient.patientId && (
+                      <div className="mt-6 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200 animate-slide-down">
+                        <div className="mb-6">
                           <h4 className="font-bold text-gray-900 mb-4 flex items-center text-lg">
-                            <Stethoscope className="h-5 w-5 mr-2 text-orange-500" />
-                            Diagnosis Details
+                            <History className="h-5 w-5 mr-2 text-blue-500" />
+                            Complete Medical History ({patient.records.length} records)
                           </h4>
-                          <div className="space-y-3 text-sm">
-                            <div>
-                              <span className="font-semibold text-gray-700">
-                                Main Problem:
-                              </span>
-                              <p className="text-gray-600 mt-1">
-                                {record.diagnosis?.mainProblem || "N/A"}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-gray-700">
-                                Symptoms:
-                              </span>
-                              <p className="text-gray-600 mt-1">
-                                {record.diagnosis?.symptoms?.join(", ") ||
-                                  "N/A"}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-gray-700">
-                                Notes:
-                              </span>
-                              <p className="text-gray-600 mt-1">
-                                {record.diagnosis?.notes || "N/A"}
-                              </p>
-                            </div>
-                          </div>
                         </div>
 
-                        {/* Treatment Details */}
-                        <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-200">
-                          <h4 className="font-bold text-gray-900 mb-4 flex items-center text-lg">
-                            <Pill className="h-5 w-5 mr-2 text-green-500" />
-                            Treatment Plan
-                          </h4>
-                          <div className="space-y-4 text-sm">
-                            {record.treatment?.medications?.length > 0 ? (
-                              <div>
-                                <p className="font-semibold text-gray-700 mb-2">
-                                  Medications:
-                                </p>
-                                {record.treatment.medications.map(
-                                  (med, idx) => (
-                                    <div
-                                      key={idx}
-                                      className="ml-2 text-gray-600 bg-green-50 px-3 py-2 rounded-lg mb-2 border border-green-100"
-                                    >
-                                      <div className="font-medium text-gray-900">
-                                        {med.name}
+                        <div className="space-y-6">
+                          {patient.records.map((record, index) => {
+                            const RecordTypeIcon = getRecordTypeIcon(record.recordType);
+                            return (
+                              <div
+                                key={record._id}
+                                className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden"
+                              >
+                                <div className={`p-5 border-b border-gray-200 bg-gradient-to-r from-${getRecordTypeColor(record.recordType)}-50 to-${getRecordTypeColor(record.recordType)}-100`}>
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center space-x-3">
+                                      <div className={`h-10 w-10 rounded-xl bg-${getRecordTypeColor(record.recordType)}-100 flex items-center justify-center`}>
+                                        <RecordTypeIcon className={`h-5 w-5 text-${getRecordTypeColor(record.recordType)}-600`} />
                                       </div>
-                                      <div className="text-sm text-gray-600">
-                                        {med.dosage} • {med.frequency} •{" "}
-                                        {med.duration}
-                                        {med.instructions &&
-                                          ` • ${med.instructions}`}
+                                      <div>
+                                        <h5 className="font-semibold text-gray-900 capitalize">
+                                          {record.recordType?.replace("_", " ")} Record
+                                        </h5>
+                                        <p className="text-sm text-gray-500">
+                                          {formatDateTime(record.createdAt)}
+                                          {record.doctorId && ` • Dr. ${record.doctorId.firstName} ${record.doctorId.lastName}`}
+                                          {record.department && ` • ${record.department}`}
+                                        </p>
                                       </div>
                                     </div>
-                                  )
-                                )}
+                                    <span
+                                      className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-${getStatusColor(record.status)}-100 text-${getStatusColor(record.status)}-800 border border-${getStatusColor(record.status)}-200 capitalize`}
+                                    >
+                                      {record.status}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="p-5 space-y-5">
+                                  {/* Diagnosis */}
+                                  {(record.diagnosis?.mainProblem || record.diagnosis?.symptoms?.length || record.diagnosis?.notes) && (
+                                    <div className="bg-blue-50 rounded-xl p-5 border border-blue-100">
+                                      <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                        <Stethoscope className="h-5 w-5 mr-2 text-blue-600" />
+                                        Diagnosis
+                                      </h6>
+                                      <div className="space-y-3 text-sm">
+                                        {record.diagnosis?.mainProblem && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Main Problem:</span>
+                                            <p className="text-gray-600 mt-1">{record.diagnosis.mainProblem}</p>
+                                          </div>
+                                        )}
+                                        {record.diagnosis?.symptoms?.length && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Symptoms:</span>
+                                            <p className="text-gray-600 mt-1">{record.diagnosis.symptoms.join(", ")}</p>
+                                          </div>
+                                        )}
+                                        {record.diagnosis?.notes && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Notes:</span>
+                                            <p className="text-gray-600 mt-1">{record.diagnosis.notes}</p>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Treatment & Medications */}
+                                  {(record.treatment?.medications?.length || record.treatment?.procedures?.length || record.treatment?.recommendations?.length) && (
+                                    <div className="bg-green-50 rounded-xl p-5 border border-green-100">
+                                      <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                        <Pill className="h-5 w-5 mr-2 text-green-600" />
+                                        Treatment Plan
+                                      </h6>
+                                      <div className="space-y-4 text-sm">
+                                        {record.treatment?.medications?.length > 0 && (
+                                          <div>
+                                            <p className="font-semibold text-gray-700 mb-2">Medications:</p>
+                                            {record.treatment.medications.map((med, idx) => (
+                                              <div
+                                                key={idx}
+                                                className="ml-2 text-gray-600 bg-white px-4 py-3 rounded-lg mb-2 border border-green-100"
+                                              >
+                                                <div className="font-medium text-gray-900">{med.name}</div>
+                                                <div className="text-sm text-gray-600">
+                                                  {med.dosage} • {med.frequency} • {med.duration}
+                                                  {med.instructions && ` • ${med.instructions}`}
+                                                </div>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                        {record.treatment?.procedures?.length && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Procedures:</span>
+                                            <p className="text-gray-600 mt-1">{record.treatment.procedures.join(", ")}</p>
+                                          </div>
+                                        )}
+                                        {record.treatment?.recommendations?.length && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Recommendations:</span>
+                                            <p className="text-gray-600 mt-1">{record.treatment.recommendations.join(", ")}</p>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Vital Signs */}
+                                  {record.vitalSigns && (
+                                    <div className="bg-orange-50 rounded-xl p-5 border border-orange-100">
+                                      <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                        <Activity className="h-5 w-5 mr-2 text-orange-600" />
+                                        Vital Signs
+                                      </h6>
+                                      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+                                        {record.vitalSigns.bloodPressure && (
+                                          <div className="flex items-center space-x-2">
+                                            <Activity className="h-4 w-4 text-orange-500" />
+                                            <span>BP: {record.vitalSigns.bloodPressure}</span>
+                                          </div>
+                                        )}
+                                        {record.vitalSigns.heartRate && (
+                                          <div className="flex items-center space-x-2">
+                                            <Heart className="h-4 w-4 text-red-500" />
+                                            <span>HR: {record.vitalSigns.heartRate} bpm</span>
+                                          </div>
+                                        )}
+                                        {record.vitalSigns.temperature && (
+                                          <div className="flex items-center space-x-2">
+                                            <Thermometer className="h-4 w-4 text-orange-500" />
+                                            <span>Temp: {record.vitalSigns.temperature}°F</span>
+                                          </div>
+                                        )}
+                                        {record.vitalSigns.weight && (
+                                          <div className="flex items-center space-x-2">
+                                            <Scale className="h-4 w-4 text-green-500" />
+                                            <span>Weight: {record.vitalSigns.weight} kg</span>
+                                          </div>
+                                        )}
+                                        {record.vitalSigns.height && (
+                                          <div className="flex items-center space-x-2">
+                                            <Ruler className="h-4 w-4 text-purple-500" />
+                                            <span>Height: {record.vitalSigns.height} cm</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Follow-up */}
+                                  {record.followUp && (record.followUp.nextAppointment || record.followUp.instructions || record.followUp.warningSigns?.length) && (
+                                    <div className="bg-purple-50 rounded-xl p-5 border border-purple-100">
+                                      <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                        <Calendar className="h-5 w-5 mr-2 text-purple-600" />
+                                        Follow-up
+                                      </h6>
+                                      <div className="space-y-3 text-sm">
+                                        {record.followUp.nextAppointment && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Next Appointment:</span>
+                                            <p className="text-gray-600 mt-1">{formatDate(record.followUp.nextAppointment)}</p>
+                                          </div>
+                                        )}
+                                        {record.followUp.instructions && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Instructions:</span>
+                                            <p className="text-gray-600 mt-1">{record.followUp.instructions}</p>
+                                          </div>
+                                        )}
+                                        {record.followUp.warningSigns?.length && (
+                                          <div>
+                                            <span className="font-semibold text-gray-700">Warning Signs:</span>
+                                            <p className="text-gray-600 mt-1">{record.followUp.warningSigns.join(", ")}</p>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Doctor Notes */}
+                                  {record.doctorNotes && (
+                                    <div className="bg-gray-50 rounded-xl p-5 border border-gray-200">
+                                      <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                        <FileText className="h-5 w-5 mr-2 text-gray-600" />
+                                        Doctor's Notes
+                                      </h6>
+                                      <div className="bg-white rounded-lg p-4 border border-gray-200">
+                                        <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">
+                                          {record.doctorNotes}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Patient Complaints */}
+                                  {record.patientComplaints && (
+                                    <div className="bg-amber-50 rounded-xl p-5 border border-amber-100">
+                                      <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                        <MessageSquare className="h-5 w-5 mr-2 text-amber-600" />
+                                        Patient Complaints
+                                      </h6>
+                                      <p className="text-gray-600">{record.patientComplaints}</p>
+                                    </div>
+                                  )}
+                                </div>
                               </div>
-                            ) : (
-                              <p className="text-gray-500">
-                                No medications prescribed
-                              </p>
-                            )}
-                          </div>
+                            );
+                          })}
                         </div>
                       </div>
-
-                      {/* Doctor Notes - Full Width */}
-                      {record.doctorNotes && (
-                        <div className="mt-8 bg-white rounded-xl p-6 shadow-sm border border-gray-200">
-                          <h4 className="font-bold text-gray-900 mb-4 flex items-center text-lg">
-                            <FileText className="h-5 w-5 mr-2 text-blue-500" />
-                            Doctor's Notes
-                          </h4>
-                          <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-                            <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">
-                              {record.doctorNotes}
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="text-center py-16">
               <div className="w-24 h-24 bg-gradient-to-br from-gray-200 to-gray-300 rounded-full flex items-center justify-center mx-auto mb-6">
-                <FileText className="h-10 w-10 text-gray-400" />
+                <FolderOpen className="h-10 w-10 text-gray-400" />
               </div>
               <h3 className="text-2xl font-bold text-gray-900 mb-3">
-                {searchTerm || typeFilter || statusFilter
-                  ? "No matching records found"
+                {searchTerm || typeFilter !== "all" || dateFilter
+                  ? "No matching patients found"
                   : "No medical records yet"}
               </h3>
               <p className="text-gray-500 mb-8 max-w-md mx-auto text-lg">
-                {searchTerm || typeFilter || statusFilter
+                {searchTerm || typeFilter !== "all" || dateFilter
                   ? "Try adjusting your search criteria or filters to find what you're looking for."
                   : "Start by creating your first medical record for a patient."}
               </p>
@@ -855,115 +1001,8 @@ const DoctorMedicalRecords = () => {
                     <option value="diagnosis">Diagnosis</option>
                     <option value="treatment">Treatment</option>
                     <option value="follow_up">Follow-up</option>
+                    <option value="medicine">Medicine</option>
                   </select>
-                </div>
-              </div>
-
-              {/* Vital Signs */}
-              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-8 border border-blue-200">
-                <h3 className="text-2xl font-bold text-gray-900 mb-6 flex items-center">
-                  <Activity className="h-7 w-7 mr-3 text-blue-600" />
-                  Vital Signs
-                </h3>
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-                  <div className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm">
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <Activity className="h-4 w-4 mr-1 text-blue-500" />
-                      Blood Pressure
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.vitalSigns.bloodPressure}
-                      onChange={(e) =>
-                        handleInputChange(
-                          "vitalSigns",
-                          "bloodPressure",
-                          e.target.value
-                        )
-                      }
-                      placeholder="120/80"
-                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-blue-200 bg-gray-50"
-                    />
-                  </div>
-                  <div className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm">
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <Heart className="h-4 w-4 mr-1 text-red-500" />
-                      Heart Rate
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.vitalSigns.heartRate}
-                      onChange={(e) =>
-                        handleInputChange(
-                          "vitalSigns",
-                          "heartRate",
-                          e.target.value
-                        )
-                      }
-                      placeholder="72"
-                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-red-200 bg-gray-50"
-                    />
-                  </div>
-                  <div className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm">
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <Thermometer className="h-4 w-4 mr-1 text-orange-500" />
-                      Temperature
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={formData.vitalSigns.temperature}
-                      onChange={(e) =>
-                        handleInputChange(
-                          "vitalSigns",
-                          "temperature",
-                          e.target.value
-                        )
-                      }
-                      placeholder="98.6"
-                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-orange-200 bg-gray-50"
-                    />
-                  </div>
-                  <div className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm">
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <Scale className="h-4 w-4 mr-1 text-green-500" />
-                      Weight (kg)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={formData.vitalSigns.weight}
-                      onChange={(e) =>
-                        handleInputChange(
-                          "vitalSigns",
-                          "weight",
-                          e.target.value
-                        )
-                      }
-                      placeholder="70"
-                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-green-200 bg-gray-50"
-                    />
-                  </div>
-                  <div className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm">
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <Ruler className="h-4 w-4 mr-1 text-purple-500" />
-                      Height (cm)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={formData.vitalSigns.height}
-                      onChange={(e) =>
-                        handleInputChange(
-                          "vitalSigns",
-                          "height",
-                          e.target.value
-                        )
-                      }
-                      placeholder="175"
-                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-purple-200 bg-gray-50"
-                    />
-                  </div>
                 </div>
               </div>
 
@@ -1098,10 +1137,9 @@ const DoctorMedicalRecords = () => {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Dosage
+                        Dosage *
                       </label>
-                      <input
-                        type="text"
+                      <select
                         value={currentMedication.dosage}
                         onChange={(e) =>
                           setCurrentMedication((prev) => ({
@@ -1109,16 +1147,17 @@ const DoctorMedicalRecords = () => {
                             dosage: e.target.value,
                           }))
                         }
-                        placeholder="Dosage (e.g., 500mg)"
-                        className="form-input rounded-lg border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-200 py-2.5"
-                      />
+                        className="form-select rounded-lg border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-200 py-2.5"
+                      >
+                        <option value="">Select dosage</option>
+                        {dosageOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Frequency
+                        Frequency *
                       </label>
-                      <input
-                        type="text"
+                      <select
                         value={currentMedication.frequency}
                         onChange={(e) =>
                           setCurrentMedication((prev) => ({
@@ -1126,16 +1165,17 @@ const DoctorMedicalRecords = () => {
                             frequency: e.target.value,
                           }))
                         }
-                        placeholder="Frequency (e.g., Twice daily)"
-                        className="form-input rounded-lg border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-200 py-2.5"
-                      />
+                        className="form-select rounded-lg border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-200 py-2.5"
+                      >
+                        <option value="">Select frequency</option>
+                        {frequencyOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Duration
+                        Duration *
                       </label>
-                      <input
-                        type="text"
+                      <select
                         value={currentMedication.duration}
                         onChange={(e) =>
                           setCurrentMedication((prev) => ({
@@ -1143,9 +1183,11 @@ const DoctorMedicalRecords = () => {
                             duration: e.target.value,
                           }))
                         }
-                        placeholder="Duration (e.g., 7 days)"
-                        className="form-input rounded-lg border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-200 py-2.5"
-                      />
+                        className="form-select rounded-lg border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-200 py-2.5"
+                      >
+                        <option value="">Select duration</option>
+                        {durationOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                      </select>
                     </div>
                   </div>
                   <div className="mb-4">
@@ -1173,6 +1215,95 @@ const DoctorMedicalRecords = () => {
                     <Plus className="h-5 w-5 mr-2" />
                     Add Medication
                   </button>
+                </div>
+              </div>
+
+              {/* Treatment & Procedures */}
+              <div className="bg-gradient-to-br from-cyan-50 to-blue-50 rounded-2xl p-8 border border-cyan-200">
+                <h3 className="text-2xl font-bold text-gray-900 mb-6 flex items-center">
+                  <Stethoscope className="h-7 w-7 mr-3 text-cyan-600" />
+                  Treatment & Procedures
+                </h3>
+                <div className="space-y-6">
+                  <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
+                    <label className="block text-lg font-semibold text-gray-700 mb-3">
+                      Procedures (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.treatment.procedures}
+                      onChange={(e) =>
+                        handleInputChange("treatment", "procedures", e.target.value)
+                      }
+                      placeholder="blood test, x-ray, physical therapy"
+                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-cyan-200 bg-gray-50 py-3"
+                    />
+                  </div>
+                  <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
+                    <label className="block text-lg font-semibold text-gray-700 mb-3">
+                      Recommendations
+                    </label>
+                    <textarea
+                      value={formData.treatment.recommendations}
+                      onChange={(e) =>
+                        handleInputChange("treatment", "recommendations", e.target.value)
+                      }
+                      rows={4}
+                      placeholder="Lifestyle changes, follow-up tests, etc."
+                      className="form-textarea rounded-xl text-lg border-0 focus:ring-2 focus:ring-cyan-200 bg-gray-50 py-4 w-full resize-vertical"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Follow-up */}
+              <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-8 border border-amber-200">
+                <h3 className="text-2xl font-bold text-gray-900 mb-6 flex items-center">
+                  <Calendar className="h-7 w-7 mr-3 text-amber-600" />
+                  Follow-up Information
+                </h3>
+                <div className="space-y-6">
+                  <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
+                    <label className="block text-lg font-semibold text-gray-700 mb-3">
+                      Next Appointment
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.followUp.nextAppointment}
+                      onChange={(e) =>
+                        handleInputChange("followUp", "nextAppointment", e.target.value)
+                      }
+                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-amber-200 bg-gray-50 py-3"
+                    />
+                  </div>
+                  <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
+                    <label className="block text-lg font-semibold text-gray-700 mb-3">
+                      Instructions
+                    </label>
+                    <textarea
+                      value={formData.followUp.instructions}
+                      onChange={(e) =>
+                        handleInputChange("followUp", "instructions", e.target.value)
+                      }
+                      rows={3}
+                      placeholder="Follow-up instructions for the patient"
+                      className="form-textarea rounded-xl text-lg border-0 focus:ring-2 focus:ring-amber-200 bg-gray-50 py-4 w-full resize-vertical"
+                    />
+                  </div>
+                  <div className="bg-white rounded-xl p-6 border border-gray-200 shadow-sm">
+                    <label className="block text-lg font-semibold text-gray-700 mb-3">
+                      Warning Signs (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.followUp.warningSigns}
+                      onChange={(e) =>
+                        handleInputChange("followUp", "warningSigns", e.target.value)
+                      }
+                      placeholder="fever above 101°F, severe pain, difficulty breathing"
+                      className="form-input rounded-lg text-lg border-0 focus:ring-2 focus:ring-amber-200 bg-gray-50 py-3"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1255,6 +1386,119 @@ const DoctorMedicalRecords = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Stats Modal */}
+      {showStatsModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden animate-scale-in">
+            <div className="flex justify-between items-center p-6 border-b bg-gradient-to-r from-purple-50 to-indigo-50">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">Medical Record Statistics</h2>
+                <p className="text-gray-600 mt-1">Breakdown by category</p>
+              </div>
+              <button
+                onClick={() => setShowStatsModal(false)}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-white rounded-xl transition-all duration-200"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6 overflow-y-auto max-h-[calc(90vh-150px)]">
+              {/* By Type */}
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                  <Activity className="h-5 w-5 mr-2 text-purple-600" />
+                  By Record Type
+                </h3>
+                <div className="space-y-2">
+                  {Object.entries(stats.byType).length > 0 ? (
+                    Object.entries(stats.byType).map(([type, count]) => {
+                      const color = getRecordTypeColor(type);
+                      const RecordTypeIcon = getRecordTypeIcon(type);
+                      return (
+                        <div key={type} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                          <div className="flex items-center space-x-3">
+                            <div className={`h-8 w-8 rounded-lg bg-${color}-100 flex items-center justify-center`}>
+                              <RecordTypeIcon className={`h-4 w-4 text-${color}-600`} />
+                            </div>
+                            <span className="text-sm font-medium text-gray-700 capitalize">{type.replace("_", " ")}</span>
+                          </div>
+                          <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-${color}-100 text-${color}-700`}>
+                            {count}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="text-gray-500 text-center py-4">No record type data</p>
+                  )}
+                </div>
+              </div>
+
+              {/* By Date */}
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                  <Calendar className="h-5 w-5 mr-2 text-blue-600" />
+                  By Date (Last 10)
+                </h3>
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {Object.entries(stats.byDate)
+                    .sort(([a], [b]) => b.localeCompare(a))
+                    .slice(0, 10)
+                    .map(([date, count]) => (
+                      <div key={date} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                        <span className="text-sm font-medium text-gray-700">{formatDate(date)}</span>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-700">
+                          {count}
+                        </span>
+                      </div>
+                    ))}
+                  {Object.entries(stats.byDate).length === 0 && (
+                    <p className="text-gray-500 text-center py-4">No date data</p>
+                  )}
+                </div>
+              </div>
+
+              {/* By Department */}
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                  <MapPin className="h-5 w-5 mr-2 text-green-600" />
+                  By Department
+                </h3>
+                <div className="space-y-2">
+                  {Object.entries(stats.byDepartment).length > 0 ? (
+                    Object.entries(stats.byDepartment).map(([dept, count]) => (
+                      <div key={dept} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                        <div className="flex items-center space-x-3">
+                          <div className="h-8 w-8 rounded-lg bg-green-100 flex items-center justify-center">
+                            <MapPin className="h-4 w-4 text-green-600" />
+                          </div>
+                          <span className="text-sm font-medium text-gray-700">{dept}</span>
+                        </div>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-700">
+                          {count}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-gray-500 text-center py-4">No department data</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 p-6 border-t bg-gray-50">
+              <button
+                onClick={() => setShowStatsModal(false)}
+                className="px-5 py-2.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-500 transition-all"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

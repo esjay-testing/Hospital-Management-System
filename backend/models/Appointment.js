@@ -63,6 +63,10 @@ const appointmentSchema = new mongoose.Schema({
     default: 'clinic'
   },
   room: String,
+  department: String,
+
+  // Cancellation
+  cancellationReason: String,
   
   // Check-in
   checkedIn: {
