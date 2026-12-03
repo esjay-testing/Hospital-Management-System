@@ -1,14 +1,14 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import { useNavigate } from 'react-router-dom'
-import { 
-  Users, 
-  Plus, 
-  Search, 
-  Filter, 
-  Phone, 
-  Mail, 
-  Calendar, 
+import {
+  Users,
+  Plus,
+  Search,
+  Filter,
+  Phone,
+  Mail,
+  Calendar,
   MapPin,
   Activity,
   HeartPulse,
@@ -22,6 +22,7 @@ import {
   Download,
   Trash2,
   AlertTriangle,
+  AlertCircle,
   X
 } from 'lucide-react'
 import jsPDF from 'jspdf'
@@ -35,14 +36,19 @@ const Patients = () => {
   const queryClient = useQueryClient()
 
   // Fetch patients data
-  const { data: patientsData, isLoading, error } = useQuery(
-    'patients',
-    () => patientsAPI.getAll(),
-    {
-      retry: 1,
-      refetchOnWindowFocus: false
-    }
-  )
+const {
+  data: patientsData,
+  isLoading,
+  error,
+  refetch
+} = useQuery(
+  'patients',
+  () => patientsAPI.getAll(),
+  {
+    retry: 1,
+    refetchOnWindowFocus: false
+  }
+)
 
   console.log('Patients Data:', patientsData)
   console.log('Patients Error:', error)
@@ -105,12 +111,16 @@ const Patients = () => {
   console.log('Patients Count:', patients.length)
 
   // Filter patients based on search term
-  const filteredPatients = patients.filter(patient =>
-    patient.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    patient.lastName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    patient.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    patient.phone.includes(searchTerm)
+const filteredPatients = patients.filter(patient => {
+  const search = searchTerm.trim().toLowerCase()
+
+  return (
+    patient.firstName?.toLowerCase().includes(search) ||
+    patient.lastName?.toLowerCase().includes(search) ||
+    patient.email?.toLowerCase().includes(search) ||
+    patient.phone?.includes(search)
   )
+})
 
   const formatDate = (dateString) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -120,9 +130,9 @@ const Patients = () => {
     })
   }
 
-  const getInitials = (firstName, lastName) => {
-    return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase()
-  }
+const getInitials = (firstName, lastName) => {
+  return `${firstName?.charAt(0) || ''}${lastName?.charAt(0) || ''}`.toUpperCase() || '?'
+}
 
   const generatePatientReportPDF = () => {
     const doc = new jsPDF()
@@ -252,7 +262,7 @@ const Patients = () => {
             {error.response?.data?.message || 'Failed to load patients. Please try again.'}
           </p>
             <button 
-              onClick={() => window.location.reload()}
+              onClick={() => refetch()}
               className="bg-red-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-red-700 transition-colors"
             >
               Retry
@@ -538,10 +548,7 @@ const SearchAndFiltersSection = ({ searchTerm, setSearchTerm, navigate }) => {
             </div>
           </div>
         <div className="flex gap-3">
-          <button className="bg-gray-100 hover:bg-gray-200 px-6 py-3 rounded-xl font-semibold text-gray-700 transition-colors flex items-center">
-            <Filter className="h-5 w-5 mr-2" />
-            Filters
-          </button>
+        
         </div>
       </div>
       </div>
@@ -603,7 +610,11 @@ const PatientsListSection = ({ filteredPatients, searchTerm, navigate, getInitia
         </div>
         
         {filteredPatients.length === 0 ? (
-        <EmptyStateSection searchTerm={searchTerm} navigate={navigate} />
+        <EmptyStateSection
+  searchTerm={searchTerm}
+  navigate={navigate}
+  setSearchTerm={setSearchTerm}
+/>
       ) : (
         <div className="p-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
@@ -829,7 +840,9 @@ const PatientCard = ({ patient, navigate, getInitials, formatDate }) => {
 }
 
 // Enhanced Empty State
-const EmptyStateSection = ({ searchTerm, navigate }) => {
+const EmptyStateSection = ({   searchTerm,
+  navigate,
+  setSearchTerm }) => {
   return (
     <div className="p-8">
       <div className="text-center py-16">
@@ -855,7 +868,7 @@ const EmptyStateSection = ({ searchTerm, navigate }) => {
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
           {searchTerm && (
             <button 
-              onClick={() => window.location.reload()}
+              onClick={() => setSearchTerm('')}
               className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-8 py-4 rounded-xl font-semibold transition-all duration-200 flex items-center shadow-sm hover:shadow-md"
             >
               <Search className="h-5 w-5 mr-2" />

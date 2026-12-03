@@ -68,18 +68,30 @@ const PatientMedicalRecords = () => {
                          medicalRecordsData?.data?.medicalRecords ||
                          []
 
-  const filteredRecords = medicalRecords.filter(record => {
-    const matchesSearch =
-      record.diagnosis?.mainProblem?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      record.doctorId?.firstName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      record.doctorId?.lastName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      record.recordType?.toLowerCase().includes(searchTerm.toLowerCase())
+const filteredRecords = medicalRecords.filter(record => {
+  const search = searchTerm.trim().toLowerCase()
 
-    const matchesType = filterType === 'all' || record.recordType === filterType
-    const matchesDate = !filterDate || record.createdAt?.split('T')[0] === filterDate
+  const searchableFields = [
+    record.diagnosis?.mainProblem,
+    record.diagnosis?.notes,
+    record.doctorId?.firstName,
+    record.doctorId?.lastName,
+    record.recordType,
+    ...(record.diagnosis?.symptoms || [])
+  ]
 
-    return matchesSearch && matchesType && matchesDate
-  })
+  const matchesSearch = searchableFields.some(value =>
+    String(value || '').toLowerCase().includes(search)
+  )
+
+  const matchesType =
+    filterType === 'all' || record.recordType === filterType
+
+  const matchesDate =
+    !filterDate || record.createdAt?.split('T')[0] === filterDate
+
+  return matchesSearch && matchesType && matchesDate
+})
 
   // Sort latest on top
   const sortedRecords = [...filteredRecords].sort((a, b) =>
@@ -113,95 +125,182 @@ const PatientMedicalRecords = () => {
   // Handle Download Record
   const handleDownloadRecord = (record) => {
     try {
-      const doc = new jsPDF()
+     
+const doc = new jsPDF()
 
-      // Header
-      doc.setFillColor(59, 130, 246)
-      doc.rect(0, 0, 210, 30, 'F')
-      doc.setTextColor(255, 255, 255)
-      doc.setFontSize(18)
-      doc.text('Medical Record', 105, 15, { align: 'center' })
-      doc.setFontSize(10)
-      doc.text('MediCare Clinic - Confidential Medical Document', 105, 22, { align: 'center' })
+const pageWidth = doc.internal.pageSize.getWidth()
+const pageHeight = doc.internal.pageSize.getHeight()
+const margin = 14
+const contentWidth = pageWidth - margin * 2
 
-      doc.setTextColor(0, 0, 0)
+let yPos = 40
 
-      let yPos = 40
+// Helper: automatically add a new page when needed
+const checkPageSpace = (requiredSpace = 10) => {
+  if (yPos + requiredSpace > pageHeight - 20) {
+    doc.addPage()
+    yPos = 20
+  }
+}
 
-      // Patient Information
-      doc.setFontSize(12)
-      doc.text('Patient Information', 14, yPos)
-      yPos += 8
-      doc.setFontSize(10)
-      doc.text(`Name: ${user?.firstName} ${user?.lastName}`, 14, yPos)
-      yPos += 6
-      doc.text(`Record Date: ${formatDate(record.createdAt)}`, 14, yPos)
-      yPos += 10
+// Helper: add wrapped text
+const addWrappedText = (label, value, indent = 0) => {
+  if (value === null || value === undefined || value === '') return
 
-      // Doctor Information
-      doc.setFontSize(12)
-      doc.text('Doctor Information', 14, yPos)
-      yPos += 8
-      doc.setFontSize(10)
-      doc.text(`Doctor: Dr. ${record.doctorId?.firstName} ${record.doctorId?.lastName}`, 14, yPos)
-      yPos += 6
-      doc.text(`Specialization: ${record.doctorId?.specialization || 'General Practice'}`, 14, yPos)
-      yPos += 10
+  const text = `${label}${value}`
+  const lines = doc.splitTextToSize(text, contentWidth - indent)
 
-      // Diagnosis
-      if (record.diagnosis) {
-        doc.setFontSize(12)
-        doc.text('Diagnosis', 14, yPos)
-        yPos += 8
-        doc.setFontSize(10)
-        doc.text(`Main Problem: ${record.diagnosis.mainProblem}`, 14, yPos)
-        yPos += 6
+  checkPageSpace(lines.length * 5 + 2)
 
-        if (record.diagnosis.symptoms && record.diagnosis.symptoms.length > 0) {
-          doc.text('Symptoms:', 14, yPos)
-          yPos += 6
-          record.diagnosis.symptoms.forEach(symptom => {
-            doc.text(`• ${symptom}`, 20, yPos)
-            yPos += 5
-          })
-        }
+  doc.text(lines, margin + indent, yPos)
+  yPos += lines.length * 5 + 2
+}
 
-        if (record.diagnosis.notes) {
-          yPos += 3
-          doc.text(`Notes: ${record.diagnosis.notes}`, 14, yPos)
-          yPos += 8
-        } else {
-          yPos += 5
-        }
-      }
+// Helper: section heading
+const addSection = (title) => {
+  checkPageSpace(14)
+  yPos += 3
+  doc.setFontSize(12)
+  doc.setFont('helvetica', 'bold')
+  doc.text(title, margin, yPos)
+  yPos += 7
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(10)
+}
 
-      // Medications
-      if (record.treatment?.medications?.length > 0) {
-        doc.setFontSize(12)
-        doc.text('Prescribed Medications', 14, yPos)
-        yPos += 8
-        doc.setFontSize(10)
+// Header
+doc.setFillColor(59, 130, 246)
+doc.rect(0, 0, pageWidth, 30, 'F')
+doc.setTextColor(255, 255, 255)
+doc.setFontSize(18)
+doc.text('Medical Record', pageWidth / 2, 15, { align: 'center' })
+doc.setFontSize(10)
+doc.text(
+  'MediCare Clinic - Confidential Medical Document',
+  pageWidth / 2,
+  22,
+  { align: 'center' }
+)
 
-        record.treatment.medications.forEach((med, index) => {
-          doc.text(`${med.name} - ${med.dosage}`, 14, yPos)
-          yPos += 5
-          doc.text(`${med.frequency} for ${med.duration}`, 20, yPos)
-          yPos += 5
-          if (med.instructions) {
-            doc.text(`Instructions: ${med.instructions}`, 20, yPos)
-            yPos += 5
-          }
-          yPos += 3
-        })
-        yPos += 2
-      }
+doc.setTextColor(0, 0, 0)
 
-      // Footer
-      doc.setFontSize(8)
-      doc.text(`Generated on ${new Date().toLocaleDateString()}`, 105, 280, { align: 'center' })
-      doc.text('This is a confidential medical document - Handle with care', 105, 285, { align: 'center' })
+// Patient Information
+addSection('Patient Information')
+addWrappedText(
+  'Name: ',
+  `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Not provided'
+)
+addWrappedText('Record Date: ', formatDate(record.createdAt))
 
-      doc.save(`medical_record_${record._id}.pdf`)
+// Doctor Information
+addSection('Doctor Information')
+addWrappedText(
+  'Doctor: ',
+  `Dr. ${record.doctorId?.firstName || ''} ${record.doctorId?.lastName || ''}`.trim()
+)
+addWrappedText(
+  'Specialization: ',
+  record.doctorId?.specialization || 'General Practice'
+)
+
+// Patient Complaints
+if (record.patientComplaints) {
+  addSection('Patient Complaints')
+  addWrappedText('', record.patientComplaints)
+}
+
+// Diagnosis
+if (record.diagnosis) {
+  addSection('Diagnosis')
+
+  addWrappedText(
+    'Main Problem: ',
+    record.diagnosis.mainProblem || 'Not provided'
+  )
+
+  if (record.diagnosis.symptoms?.length > 0) {
+    addWrappedText('Symptoms: ', record.diagnosis.symptoms.join(', '))
+  }
+
+  if (record.diagnosis.notes) {
+    addWrappedText('Diagnosis Notes: ', record.diagnosis.notes)
+  }
+}
+
+// Vital Signs
+if (record.vitalSigns) {
+  const vitals = record.vitalSigns
+
+  const vitalEntries = [
+    ['Blood Pressure', vitals.bloodPressure],
+    ['Heart Rate', vitals.heartRate],
+    ['Temperature', vitals.temperature],
+    ['Respiratory Rate', vitals.respiratoryRate],
+    ['Oxygen Saturation', vitals.oxygenSaturation]
+  ].filter(([, value]) => value !== undefined && value !== null && value !== '')
+
+  if (vitalEntries.length > 0) {
+    addSection('Vital Signs')
+
+    vitalEntries.forEach(([label, value]) => {
+      addWrappedText(`${label}: `, String(value))
+    })
+  }
+}
+
+// Medications
+if (record.treatment?.medications?.length > 0) {
+  addSection('Prescribed Medications')
+
+  record.treatment.medications.forEach((med, index) => {
+    checkPageSpace(18)
+
+    addWrappedText(`${index + 1}. `, med.name || 'Unnamed medication')
+    addWrappedText('Dosage: ', med.dosage)
+    addWrappedText('Frequency: ', med.frequency)
+    addWrappedText('Duration: ', med.duration)
+    addWrappedText('Instructions: ', med.instructions)
+    yPos += 2
+  })
+}
+
+// Follow-up Instructions
+if (record.followUpInstructions) {
+  addSection('Follow-up Instructions')
+  addWrappedText('', record.followUpInstructions)
+}
+
+// Doctor's Notes
+if (record.doctorNotes) {
+  addSection("Doctor's Notes")
+  addWrappedText('', record.doctorNotes)
+}
+
+// Footer on every page
+const totalPages = doc.internal.getNumberOfPages()
+
+for (let page = 1; page <= totalPages; page++) {
+  doc.setPage(page)
+  doc.setFontSize(8)
+  doc.setTextColor(100, 100, 100)
+
+  doc.text(
+    `Generated on ${new Date().toLocaleDateString()}`,
+    pageWidth / 2,
+    pageHeight - 12,
+    { align: 'center' }
+  )
+
+  doc.text(
+    'Confidential Medical Document - Handle with care',
+    pageWidth / 2,
+    pageHeight - 7,
+    { align: 'center' }
+  )
+}
+
+doc.save(`medical_record_${record._id}.pdf`)
+
       toast.success('Medical record downloaded successfully!', {
         icon: '📄',
         style: {
@@ -458,7 +557,9 @@ const MedicalRecordListItem = ({ record, formatDate, formatDateTime, onViewDetai
               <div className="flex flex-col sm:flex-row sm:items-center space-y-2 sm:space-y-0 sm:space-x-6">
                 <p className="text-gray-600 flex items-center">
                   <UserCheck className="h-4 w-4 mr-2 flex-shrink-0" />
-                  <span className="font-medium">Dr. {record.doctorId?.firstName} {record.doctorId?.lastName}</span>
+                  <span className="font-medium">Dr. {record.doctorId
+  ? `${record.doctorId.firstName || ''} ${record.doctorId.lastName || ''}`.trim()
+  : 'Unknown Doctor'}</span>
                 </p>
                 <p className="text-gray-500 flex items-center">
                   <Calendar className="h-4 w-4 mr-2 flex-shrink-0" />

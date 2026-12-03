@@ -40,6 +40,21 @@ const PatientDetail = () => {
     return `${firstName?.charAt(0) || ''}${lastName?.charAt(0) || ''}`.toUpperCase()
   }
 
+const getPatientName = (patient) =>
+  `${patient?.firstName || ''} ${patient?.lastName || ''}`.trim() ||
+  'Unknown Patient'
+
+const getAddress = (address) => {
+  if (!address) return 'Not provided'
+
+  return [
+    address.street,
+    address.city,
+    address.state,
+    address.zipCode
+  ].filter(Boolean).join(', ') || 'Not provided'
+}
+
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A'
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -49,17 +64,28 @@ const PatientDetail = () => {
     })
   }
 
-  const getAge = (dateOfBirth) => {
-    if (!dateOfBirth) return 'N/A'
-    const today = new Date()
-    const birthDate = new Date(dateOfBirth)
-    let age = today.getFullYear() - birthDate.getFullYear()
-    const monthDiff = today.getMonth() - birthDate.getMonth()
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-      age--
-    }
-    return age
+const getAge = (dateOfBirth) => {
+  if (!dateOfBirth) return 'N/A'
+
+  const birthDate = new Date(dateOfBirth)
+
+  if (Number.isNaN(birthDate.getTime())) return 'N/A'
+
+  const today = new Date()
+
+  let age = today.getFullYear() - birthDate.getFullYear()
+
+  const monthDiff = today.getMonth() - birthDate.getMonth()
+
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && today.getDate() < birthDate.getDate())
+  ) {
+    age--
   }
+
+  return age >= 0 ? age : 'N/A'
+}
 
   if (isLoading) {
     return <LoadingSpinner />
@@ -155,7 +181,7 @@ const PatientDetail = () => {
                 <div className="flex items-center justify-between mb-4">
                   <div>
                     <h1 className="text-3xl font-bold text-gray-900 mb-2">
-                      {patient.firstName} {patient.lastName}
+                      {getPatientName(patient)}
                     </h1>
                     <div className="flex items-center space-x-4">
                       <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold ${
@@ -166,7 +192,7 @@ const PatientDetail = () => {
                         {patient.isActive ? 'Active Patient' : 'Inactive Patient'}
                       </span>
                       <span className="text-gray-500 text-sm">
-                        Patient ID: {patient._id.slice(-8)}
+                        Patient ID: {patient._id?.slice(-8) || 'N/A'}
                       </span>
                     </div>
                   </div>
@@ -205,7 +231,7 @@ const PatientDetail = () => {
                 <Mail className="h-5 w-5 mr-3 text-gray-400" />
                 <div>
                   <p className="text-sm text-gray-500">Email</p>
-                  <p className="font-medium text-gray-900">{patient.email}</p>
+                  <p className="font-medium text-gray-900">{patient.email || 'Not provided'}</p>
                 </div>
               </div>
               
@@ -213,22 +239,20 @@ const PatientDetail = () => {
                 <Phone className="h-5 w-5 mr-3 text-gray-400" />
                 <div>
                   <p className="text-sm text-gray-500">Phone</p>
-                  <p className="font-medium text-gray-900">{patient.phone}</p>
+                  <p className="font-medium text-gray-900">{patient.phone || 'Not provided'}</p>
                 </div>
               </div>
               
               {patient.address && (
-                <div className="flex items-center">
-                  <MapPin className="h-5 w-5 mr-3 text-gray-400" />
-                  <div>
-                    <p className="text-sm text-gray-500">Address</p>
-                    <p className="font-medium text-gray-900">
-                      {patient.address.street && `${patient.address.street}, `}
-                      {patient.address.city}, {patient.address.state}
-                      {patient.address.zipCode && ` ${patient.address.zipCode}`}
-                    </p>
-                  </div>
-                </div>
+<div className="flex items-center">
+  <MapPin className="h-5 w-5 mr-3 text-gray-400" />
+  <div>
+    <p className="text-sm text-gray-500">Address</p>
+    <p className="font-medium text-gray-900">
+      {getAddress(patient.address)}
+    </p>
+  </div>
+</div>
               )}
             </div>
           </div>

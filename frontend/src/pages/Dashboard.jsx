@@ -28,6 +28,21 @@ import {
 import { appointmentsAPI, patientsAPI, doctorsAPI, medicalRecordsAPI, healthCardsAPI } from '../services/api'
 import AdminDashboard from './admin/AdminDashboard'
 
+const getPatientName = (appointment) => {
+  if (appointment.patientName?.trim()) {
+    return appointment.patientName
+  }
+
+  const patient = appointment.patientId
+
+  if (patient && typeof patient === 'object') {
+    const fullName = `${patient.firstName || ''} ${patient.lastName || ''}`.trim()
+    return fullName || 'Unknown Patient'
+  }
+
+  return 'Unknown Patient'
+}
+
 const RoleDashboard = () => {
   const { user, isAdmin, isDoctor, isStaff, isPatient } = useAuth()
   const navigate = useNavigate()
@@ -444,10 +459,10 @@ const TodayAppointmentsSection = ({ todayAppointments, getStatusColor, isPatient
                     </div>
                     <div>
                     <p className="font-semibold text-gray-900">
-                        {isPatient 
-                          ? `Dr. ${appointment.doctorName}`
-                          : `${appointment.patientName}`
-                        }
+                        {isPatient
+  ? `Dr. ${appointment.doctorName}`
+  : getPatientName(appointment)
+}
                       </p>
                     <p className="text-gray-600 text-sm">
                         {appointment.startTime} - {appointment.endTime}
@@ -548,10 +563,10 @@ const UpcomingAppointmentsSection = ({ upcomingAppointments, getStatusColor, isP
                     </div>
                     <div>
                     <p className="font-semibold text-gray-900">
-                        {isPatient 
-                          ? `Dr. ${appointment.doctorName}`
-                          : `${appointment.patientName}`
-                        }
+                       {isPatient
+  ? `Dr. ${appointment.doctorName}`
+  : getPatientName(appointment)
+}
                       </p>
                     <p className="text-gray-600 text-sm">
                       {new Date(appointment.appointmentDate).toLocaleDateString('en-US', { 
