@@ -143,6 +143,29 @@ const DoctorAppointments = () => {
   const appointments = appointmentsData?.data?.data?.appointments ||
                        appointmentsData?.data?.appointments || []
 
+                       // Get patient information from cached fields or populated patientId
+const getPatientName = (appointment) => {
+  const patient = appointment.patientId
+
+  if (appointment.patientName?.trim()) {
+    return appointment.patientName
+  }
+
+  if (patient && typeof patient === 'object') {
+    return `${patient.firstName || ''} ${patient.lastName || ''}`.trim() || 'Unknown Patient'
+  }
+
+  return 'Unknown Patient'
+}
+
+const getPatientEmail = (appointment) => {
+  return appointment.patientEmail || appointment.patientId?.email || 'N/A'
+}
+
+const getPatientPhone = (appointment) => {
+  return appointment.patientPhone || appointment.patientId?.phone || 'N/A'
+}
+
   // Filter appointments assigned to this doctor
   const doctorAppointments = appointments.filter(apt => apt.doctorId?._id === user?._id)
 
@@ -162,10 +185,10 @@ const DoctorAppointments = () => {
   const noShowAppointments = doctorAppointments.filter(apt => apt.status === 'no_show')
 
   const filteredAppointments = doctorAppointments.filter(apt => {
-    const matchesSearch =
-      apt.patientName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      apt.reason?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      apt.appointmentType?.toLowerCase().includes(searchTerm.toLowerCase())
+const matchesSearch =
+  getPatientName(apt).toLowerCase().includes(searchTerm.toLowerCase()) ||
+  apt.reason?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+  apt.appointmentType?.toLowerCase().includes(searchTerm.toLowerCase())
 
     const matchesStatus = filterStatus === 'all' || apt.status === filterStatus
     const matchesType = filterType === 'all' || apt.appointmentType === filterType
@@ -217,6 +240,8 @@ const DoctorAppointments = () => {
       default: return <Clock className="h-3.5 w-3.5" />
     }
   }
+
+  
 
   const handleStatusChange = (appointmentId, newStatus, reason = '') => {
     if (window.confirm(`Are you sure you want to change the status to "${newStatus.replace('_', ' ')}"?`)) {
@@ -616,7 +641,7 @@ const DoctorAppointments = () => {
                       <div className="relative flex-shrink-0">
                         <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg">
                           <span className="text-white font-semibold text-sm">
-                            {appointment.patientName?.charAt(0).toUpperCase()}
+                            {getPatientName(appointment).charAt(0).toUpperCase()}
                           </span>
                         </div>
                         {appointment.status === 'confirmed' && (
@@ -627,13 +652,17 @@ const DoctorAppointments = () => {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-semibold text-gray-900 truncate">{appointment.patientName}</h3>
+                         <h3 className="font-semibold text-gray-900 truncate">
+  {getPatientName(appointment)}
+</h3>
                           <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border ${getStatusColor(appointment.status)} flex-shrink-0`}>
                             {getStatusIcon(appointment.status)}
                             <span className="ml-1.5 capitalize">{appointment.status?.replace('_', ' ')}</span>
                           </span>
                         </div>
-                        <p className="text-sm text-gray-600 truncate">{appointment.patientEmail}</p>
+                        <p className="text-sm text-gray-600 truncate">
+  {getPatientEmail(appointment)}
+</p>
                         <p className="text-sm text-gray-500 mt-1 truncate">{appointment.reason}</p>
                       </div>
                     </div>
@@ -769,15 +798,21 @@ const DoctorAppointments = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <p className="text-xs font-medium text-gray-600 uppercase tracking-wide mb-1">Name</p>
-                      <p className="text-sm font-semibold text-gray-900">{selectedAppointment.patientName}</p>
+                      <p className="text-sm font-semibold text-gray-900">
+  {getPatientName(selectedAppointment)}
+</p>
                     </div>
                     <div>
                       <p className="text-xs font-medium text-gray-600 uppercase tracking-wide mb-1">Email</p>
-                      <p className="text-sm font-semibold text-gray-900">{selectedAppointment.patientEmail}</p>
+                      <p className="text-sm font-semibold text-gray-900">
+  {getPatientEmail(selectedAppointment)}
+</p>
                     </div>
                     <div>
                       <p className="text-xs font-medium text-gray-600 uppercase tracking-wide mb-1">Phone</p>
-                      <p className="text-sm font-semibold text-gray-900">{selectedAppointment.patientPhone || 'N/A'}</p>
+                      <p className="text-sm font-semibold text-gray-900">
+  {getPatientPhone(selectedAppointment)}
+</p>
                     </div>
                   </div>
                 </div>
@@ -1290,7 +1325,9 @@ const DoctorAppointments = () => {
               <div className="flex justify-between items-center p-8 border-b bg-gradient-to-r from-purple-50 to-pink-50">
                 <div>
                   <h2 className="text-2xl font-bold text-gray-900">Medical Records</h2>
-                  <p className="text-gray-600 mt-1">{selectedAppointment.patientName} - Full medical history</p>
+                 <p className="text-gray-600 mt-1">
+  {getPatientName(selectedAppointment)} - Full medical history
+</p>
                 </div>
                 <button
                   onClick={() => setShowMedicalRecordsModal(false)}
